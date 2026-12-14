@@ -1,0 +1,3 @@
+INTEGRAÇÃO COM A ANÁLISE SEMÂNTICA
+
+Nesta versão, o analisador sintático passou a produzir uma árvore de sintaxe abstrata (AST) com as declarações, os comandos e as expressões que já reconhecia. As regras da gramática do projeto foram preservadas. O analisador semântico percorre essa árvore para verificar tipos, escopos e chamadas de rotinas.
