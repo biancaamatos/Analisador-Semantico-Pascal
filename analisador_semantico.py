@@ -3,6 +3,7 @@
 
 import argparse
 from dataclasses import dataclass, field
+from datetime import datetime
 from html import escape
 from pathlib import Path
 
@@ -536,34 +537,70 @@ def diagnosticos(resultado):
         yield "Análise concluída sem erros."
 
 
-def salvar_html(resultados, caminho):
-    partes = ['''<!doctype html><html lang="pt-BR"><meta charset="utf-8">
-<title>Analisador semântico de Pascal</title>
-<style>
-body{font:16px system-ui,sans-serif;max-width:1050px;margin:2rem auto;padding:0 1rem;color:#172638;background:#f6f8fb}
-section{background:white;padding:1rem 1.5rem;margin:1rem 0;border:1px solid #ccd5e0;border-radius:.6rem}
-table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #ccd5e0;padding:.45rem}
-th{background:#eef3fa}li{margin:.3rem 0}
-</style><h1>Analisador semântico de Pascal</h1>''']
-    for arquivo, resultado in resultados:
-        partes.append(f"<section><h2>{escape(Path(arquivo).name)}</h2><ul>")
-        partes.extend(f"<li>{escape(m)}</li>" for m in diagnosticos(resultado))
-        partes.append("</ul>")
-        if resultado.simbolos:
-            partes.append("<h3>Tabela de símbolos</h3><table><thead><tr>"
-                          "<th>Identificador</th><th>Categoria</th><th>Tipo</th>"
-                          "<th>Escopo</th><th>Linha</th></tr></thead><tbody>")
-            for s in resultado.simbolos:
-                tipo = str(s.tipo) if s.tipo is not None else "—"
-                if s.classe in {"funcao", "procedimento"}:
-                    params = ", ".join(("VAR " if p.referencia else "") + str(p.tipo)
-                                       for p in s.parametros)
-                    tipo = f"({params}) → {tipo}" if s.classe == "funcao" else f"({params})"
-                partes.append("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in
-                                               (s.nome, s.classe, tipo, s.escopo, s.linha)) + "</tr>")
-            partes.append("</tbody></table>")
-        partes.append("</section>")
-    Path(caminho).write_text("\n".join(partes) + "\n</html>\n", encoding="utf-8")
+CSS = """*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:'Segoe UI',Arial,sans-serif;background:#0f1117;color:#e6e6e6;padding:32px}
+h2{margin-top:48px;font-size:22px;border-bottom:1px solid #2a2d3a;padding-bottom:8px}
+h3{margin-top:24px;font-size:16px;color:#c9cdd4}.sub{color:#9aa0a6;margin-bottom:24px}
+.resumo{display:flex;gap:16px;margin-bottom:24px;flex-wrap:wrap}
+.card{background:#1a1d27;border-radius:10px;padding:14px 20px;min-width:150px}
+.num{font-size:28px;font-weight:700}.label{color:#9aa0a6;font-size:13px}
+table{border-collapse:collapse;width:100%;background:#1a1d27;border-radius:10px;overflow:hidden;margin-top:12px}
+th,td{padding:9px 14px;text-align:left;border-bottom:1px solid #2a2d3a;font-size:14px}
+th{background:#22263a}tr{break-inside:avoid}
+.ok{background:#14331c;border-left:4px solid #2fb344;padding:16px 20px;border-radius:8px;margin-top:12px}
+.skip{background:#22263a;border-left:4px solid #9aa0a6;padding:12px 20px;border-radius:8px;margin-top:12px;color:#c9cdd4}
+.lex{color:#d4a72c;font-weight:600}.sin{color:#e5484d;font-weight:600}.sem{color:#c33cd0;font-weight:600}
+@page{size:A4;margin:12mm}"""
+
+def formatar_tipo_simbolo(s):
+    t = str(s.tipo) if s.tipo is not None else "—"
+    if s.classe in {"funcao", "procedimento"}:
+        p = ", ".join(("VAR " if x.referencia else "") + str(x.tipo) for x in s.parametros)
+        t = f"({p}) → {t}" if s.classe == "funcao" else f"({p})"
+    return t
+
+
+def salvar_html(res, caminho):
+    tl = sum(len(r.erros_lexicos) for _, r in res)
+    ts = sum(len(r.erros_sintaticos) for _, r in res)
+    tm = sum(len(r.erros_semanticos) for _, r in res)
+    h = [f"<!DOCTYPE html><html lang='pt-br'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+         f"<title>Analisador Semantico - Todos os Testes</title><style>{CSS}</style></head><body>"
+         f"<h1>Analisador Semântico &mdash; Pascal</h1>"
+         f"<div class='sub'>{len(res)} arquivos analisados | Gerado em {datetime.now():%d/%m/%Y %H:%M}</div>"
+         f"<div class='resumo'>"
+         f"<div class='card'><div class='num'>{len(res)}</div><div class='label'>Arquivos</div></div>"
+         f"<div class='card'><div class='num' style='color:#d4a72c'>{tl}</div><div class='label'>Erros léxicos</div></div>"
+         f"<div class='card'><div class='num' style='color:#e5484d'>{ts}</div><div class='label'>Erros sintáticos</div></div>"
+         f"<div class='card'><div class='num' style='color:#c33cd0'>{tm}</div><div class='label'>Erros semânticos</div></div>"
+         f"</div>"]
+
+    for arq, r in res:
+        h.append(f"<section><h2>{escape(Path(arq).name)}</h2>")
+        linhas = []
+        for l, a, c in r.erros_lexicos:
+            linhas.append(f"<tr><td class='lex'>Léxico</td><td>{l}</td><td><code>{escape(a.strip())}</code> ({c})</td></tr>")
+        for e in r.erros_sintaticos:
+            linhas.append(f"<tr><td class='sin'>Sintático</td><td></td><td>{escape(str(e))}</td></tr>")
+        for e in r.erros_semanticos:
+            linhas.append(f"<tr><td class='sem'>Semântico</td><td></td><td>{escape(str(e))}</td></tr>")
+        if linhas:
+            h.append("<table><thead><tr><th>FASE</th><th>LINHA</th><th>DESCRIÇÃO</th></tr></thead><tbody>"
+                     + "".join(linhas) + "</tbody></table>")
+        if not r.semantica_executada:
+            h.append("<div class='skip'>Semântica dispensada até a correção dos erros das etapas anteriores.</div>")
+        elif not r.erros_semanticos:
+            h.append("<div class='ok'>Análise concluída sem erros.</div>")
+        if r.simbolos:
+            h.append("<h3>Tabela de símbolos</h3><table><thead><tr><th>IDENTIFICADOR</th><th>CATEGORIA</th>"
+                     "<th>TIPO</th><th>ESCOPO</th><th>LINHA</th></tr></thead><tbody>")
+            for s in r.simbolos:
+                h.append("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in
+                         (s.nome, s.classe, formatar_tipo_simbolo(s), s.escopo, s.linha)) + "</tr>")
+            h.append("</tbody></table>")
+        h.append("</section>")
+    h.append("</body></html>")
+    Path(caminho).write_text("\n".join(h) + "\n", encoding="utf-8")
 
 
 def main():
